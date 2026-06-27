@@ -25,3 +25,4 @@ vite.config.ts.timestamp-*
 
 src/data/PATH-buildings.geo.json
 src/data/PATH-paths.geo.json
+src/data/PATH-exits.geo.json

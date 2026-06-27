@@ -20,11 +20,14 @@
         border-bottom: 1px solid #ddd;
         width: 100%;
         border-radius: 5px;
-        
+        overflow:auto;
+        white-space: nowrap;      /* Prevent the text from trying to wrap onto a non-existent second line */
+
+
     }
     
     .search-input:focus {
         outline: 3px solid #f6bd60;
-
+        text-overflow: clip;
     }
 </style>

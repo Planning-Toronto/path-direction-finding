@@ -3,9 +3,9 @@
     import PathFinder, { pathToGeoJSON } from "geojson-path-finder";
     import paths from "../data/PATH-paths.geo.json";
     import buildings from "../data/PATH-buildings.geo.json";
+ 
     import * as turf from "@turf/turf"; // this is for fitting the map boundary to GTA municipalities
     import { difference } from "@turf/difference";
-    import { polygon } from "@turf/helpers";
     import positron from "../data/positron.json";
     import { onMount } from "svelte";
     import "maplibre-gl/dist/maplibre-gl.css";
@@ -21,8 +21,10 @@
     let start = createEmptyPoint();
     let finish = createEmptyPoint();
     let pathLocation = $state("Click to Find a Path");
+    let accessiblePathLocation = $state("Barrier-Free Route Search: OFF");
     let startValue = $state("");
     let endValue = $state("");
+    let accessibility = $state(false)
     let colouring =  
         [
             "match",
@@ -66,32 +68,34 @@
 
             pathLineString = undefined;
             map.removeLayer("routing-layer");
-
             map.removeSource("routing-source");
-
             map.removeLayer("routing-mask-layer");
-
             map.removeSource("routing-mask-source");
-
             map.removeLayer("routing-line-layer");
-
             map.removeSource("routing-line-source");
-
-            // if we want to remove the source of routing-source, only use when we try to find new paths.
         }
         pathLineString = undefined;
     }
 
     function findpath(start, finish) {
         //remove source and layer if it already exists
-
         removePathString();
+
         //pathfinder function
         const pathFinder = new PathFinder(paths, {
             precision: 0.0000005,
             weight: function (a, b, props) {
                 // Use the custom weight if it exists in your GeoJSON properties
-                if (props && props.Cost) {
+                if (accessibility) {
+                    if (props.Level == "Elevator" || props.Level == "Escalator"){
+                        return props.AccessCost
+                    }
+                    else {
+                        const dx = a[0] - b[0]
+                        const dy = a[1] - b[1]
+                        return Math.sqrt(dx * dx + dy * dy)*props.AccessCost;
+                    }
+                } else {
                     if (props.Level == "Elevator" || props.Level == "Escalator"){
                         return props.Cost
                     }
@@ -228,12 +232,30 @@
     const menuItems = [];
 
     for (const feature of buildings.features) {
-        let bldgname = feature.properties.BldgName.concat(
-            " / (",
-            feature.properties.Address.split(",")[0],
-            ")",
-        );
-        if (feature.properties.BldgName) menuItems.push(bldgname);
+        
+        
+        
+        if (feature.properties.Type == "Building") {
+             let bldgname
+            if (feature.properties.Address == "") {
+                bldgname = feature.properties.BldgName
+                
+            } else {
+                bldgname = feature.properties.BldgName.concat(
+                    " / (",
+                    feature.properties.Address.split(",")[0],
+                    ")")
+            }
+            menuItems.push(bldgname);}
+            
+        else {
+            let extname = feature.properties.BldgName.concat(
+            " | Exit: ",
+            feature.properties.ExitName
+            );
+
+            menuItems.push(extname);
+        }
         /*if (feature.properties.Address) menuItems.push(feature.properties.Address);*/
     }
 
@@ -254,21 +276,63 @@
     );
 
     function routePlanning(status, value, updatePoint) {
-        map.setFilter(`paths-building-${status}`, [
-            "==",
-            ["get", "BldgName"],
-            value.split("/")[0].trim(),
-        ]);
-        console.log(value.split("/")[0].trim());
+        let buildingname = value.split(/[|/]/)[0].trim()
+        let exitname
+
+        // allow the distinction between the exits and normal buildings. 
+        if(value.split(/[|/]/)[1].includes(" Exit: ")){
+            exitname = value.split(/[|/]/)[1].replace(" Exit: ", "").trim()
+        } else{
+            exitname = ""
+        }
+
+        map.setFilter(`paths-building-${status}`, ['all',
+                [  "==", ["get", "BldgName"], buildingname],
+                [  "==", ["get", "ExitName"], exitname]
+                    
+                ]);
+        
         let buidingCoord = buildings.features.filter(
             (feature) =>
-                feature.properties.BldgName === value.split("/")[0].trim(),
+                feature.properties.BldgName === buildingname && feature.properties.ExitName === exitname,
         );
 
         // update the coordinates of the finish point
         updatePoint.geometry.coordinates = buidingCoord[0].geometry.coordinates;
-        console.log(`${status} is ${updatePoint.geometry.coordinates}`);
+        //console.log(`${status} is ${updatePoint.geometry.coordinates}`);
     }
+
+    function onclickePoints(status, point, e, buildingname, exitname, building){
+                startend = status;
+                let searchbar
+
+                map.setFilter(`paths-building-${startend}`, ['all',
+                [  "==", ["get", "BldgName"], buildingname],
+                [  "==", ["get", "ExitName"], exitname]
+                    
+                ]);
+                //console.log(exitname)
+                point.geometry.coordinates = building.geometry.coordinates;
+                let address = e.features[0].properties.Address.split(",")[0]
+                //console.log(e.features[0].properties.Type)
+
+                // return the value in searchbar, will display in search bar after clicking.
+               
+                if (e.features[0].properties.Type == "Exit"){
+                    searchbar = buildingname.concat(
+                    " | Exit ",
+                    exitname
+                    );
+                } else if (e.features[0].properties.Type == "Building"){
+                    if (address !=""){
+                        searchbar = buildingname.concat(" / (", address, ")")
+                    }
+                    else {
+                        searchbar = buildingname
+                    }
+                }
+                return searchbar
+            }
 
     onMount(() => {
         map = new maplibregl.Map({
@@ -310,7 +374,7 @@
                 type: "geojson",
                 data: buildings,
             });
-            
+
             map.addLayer({
                 id: "paths-layer",
                 type: "line",
@@ -325,6 +389,10 @@
                         true,  // Return true if matched (keep the feature)
                         false
                     ],
+                layout: {
+                        'line-cap': 'round',
+                        'line-join': 'round'
+                    },
                 paint: {
                     "line-color": colouring,
                     "line-width": {
@@ -337,7 +405,6 @@
                             18,
                             10
                         ]
-                    
                     ]
                 }
                 },
@@ -354,6 +421,9 @@
                         true,  // Return true if matched (keep the feature)
                         false
                     ],
+                    layout: {
+                        'line-join': 'round'
+                    },
                 paint: {
                     "line-color": colouring,
                     "line-width": {
@@ -366,7 +436,6 @@
                             18,
                             6
                         ]
-                    
                     ]
                 },
                     'line-dasharray': [1, 0.75],
@@ -380,7 +449,7 @@
                 
                 layout: {
                     'text-field': ['get', 'Level'],
-                    'text-font': ['Helvetica'],
+                    'text-font': ['Open Sans Bold'],
                     "text-offset": [0, 1],
                     "text-rotation-alignment": "map",
                     
@@ -397,18 +466,43 @@
                     
                 }
             });
+
+            
+            map.addLayer({
+                id: "paths-exit-layer",
+                type: "circle",
+                source: "paths-building-source",
+                filter: ["==", ['get', 'Type'], 'Exit'],
+                paint: {
+                    "circle-radius": {
+                        "stops": [
+                        [
+                            15,
+                            3
+                        ],
+                        [
+                            18,
+                            5
+                        ]
+                    ]
+                },
+                    "circle-color": "#e0e1dd",
+                    "circle-stroke-width": 2,
+                    "circle-stroke-color": "#00B6E6"
+                },
+            });
             map.addLayer({
                 id: "paths-building-layer",
                 type: "circle",
                 source: "paths-building-source",
+                filter: ["==", ['get', 'Type'], 'Building'],
                 paint: {
                     "circle-radius": 5,
                     "circle-color": "#e0e1dd",
                     "circle-stroke-width": 2,
-                    "circle-stroke-color": "#585858",
+                    "circle-stroke-color": "#000000"
                 },
             });
-
             map.addLayer({
                 id: "paths-building-start",
                 type: "circle",
@@ -440,9 +534,10 @@
                 type: 'symbol',
                 source: 'paths-building-source',
                 minzoom: 16,
+                filter: ["==", ["get", "Type"], "Building"],
                 layout: {
                     'text-field': ['get', 'BldgName'],
-                    'text-font': ['Helvetica Bold'],
+                    'text-font': ['Open Sans Bold', 'Arial Unicode MS Bold'],
                     "text-anchor": "top",
                     "text-rotation-alignment": "viewport",
                     /*'text-radial-offset': 0.5,*/
@@ -456,70 +551,70 @@
                     "text-halo-color": "white",
                     "text-halo-width": 2,
                     "text-color": "#484848",
-                    
+                }
+            });
+            map.addLayer({
+                id: 'poi-paths-exit-labels',
+                type: 'symbol',
+                source: 'paths-building-source',
+                minzoom: 16,
+                filter: ["==", ["get", "Type"], "Exit"],
+                layout: {
+                    'text-field': ['get', 'ExitName'],
+                    'text-font': ['Open Sans Bold', 'Arial Unicode MS Bold'],
+                    "text-anchor": "top",
+                    "text-rotation-alignment": "viewport",
+                    /*'text-radial-offset': 0.5,*/
+                    "text-offset": [0, 0.5],
+                    'text-justify': 'center',
+                    "text-max-width": 8,
+                    "text-size": 12
+                }, 
+                minZoom: 20,
+                paint: {
+                    "text-halo-color": "white",
+                    "text-halo-width": 2,
+                    "text-color": "#484848",
                 }
             });
         });
 
-        map.on("click", "paths-building-layer", function (e) {
+        map.on("click", ["paths-building-layer", 'paths-exit-layer'], function (e) {
+            let bldgName = e.features[0].properties.BldgName;
+            let exitname
+            let originalBuilding
             // 1. Get the building name from the clicked feature
-            const bldgName = e.features[0].properties.BldgName;
+            if (e.features[0].properties.Type == "Exit"){
+                 exitname = e.features[0].properties.ExitName
+                 originalBuilding = buildings.features.find(
+                    (f) => f.properties.BldgName === bldgName && f.properties.ExitName == exitname,
+                );
 
-            // 2. 💡 LOOK UP THE HIGH-PRECISION ORIGINAL COORDINATES FROM GEOMETRY IN MEMORY
-            const originalBuilding = buildings.features.find(
-                (f) => f.properties.BldgName === bldgName,
-            );
-
-            if (!originalBuilding) {
-                console.warn("Building not found in raw data pool.");
-                return;
+            } else {
+                originalBuilding = buildings.features.find(
+                    (f) => f.properties.BldgName === bldgName
+                );
+                exitname = ""
             }
-            console.log(startend);
 
             if (menuOpen == true) {
-                startend = "end";
-                map.setFilter(`paths-building-${startend}`, [
-                    "==",
-                    ["get", "BldgName"],
-                    bldgName,
-                ]);
-                
-                // 3. 💡 Use the bulletproof, unsimplified coordinates
-                finish.geometry.coordinates =
-                    originalBuilding.geometry.coordinates;
+                endValue = onclickePoints('end', finish, e, bldgName, exitname, originalBuilding)
+                filteredItemFinish = []
+                // 3. Use unsimplified coordinates
                 findpath(start, finish);
-                endValue = bldgName.concat(
-                    " / (",
-                    e.features[0].properties.Address.split(",")[0],
-                    ")",
-                );
                 
-                filteredItemFinish = [];
             } else if (menuOpen == false) {
-                startend = "start";
-                map.setFilter(`paths-building-${startend}`, [
-                    "==",
-                    ["get", "BldgName"],
-                    bldgName,
-                ]);
+                startValue = onclickePoints('start', start, e, bldgName,  exitname, originalBuilding)
+                filteredItemStart = []
                 removePathString();
-                startValue = bldgName.concat(
-                    " / (",
-                    e.features[0].properties.Address.split(",")[0],
-                    ")",
-                );
-                // 3. 💡 Use the bulletproof, unsimplified coordinates
-                start.geometry.coordinates =
-                    originalBuilding.geometry.coordinates;
-                filteredItemStart = [];
             }
         });
 
-        map.on("mouseenter", "paths-building-layer", () => {
+        map.on("mouseenter", ["paths-building-layer", 'paths-exit-layer'], () => {
             map.getCanvas().style.cursor = "pointer";
         });
 
-        map.on("mouseleave", "paths-building-layer", () => {
+        map.on("mouseleave", ["paths-building-layer", 'paths-exit-layer'], () => {
             map.getCanvas().style.cursor = "";
         });
     });
@@ -534,7 +629,7 @@
         class="app-button"
         onclick={() => {
             menuOpen = !menuOpen;
-            console.log(menuOpen);
+
             if (menuOpen == true) {
                 //if in path searching mode, change search bar name to destination
                 placeholder = "Start";
@@ -543,11 +638,11 @@
                 // location finding mode
                 // clear out the value in the search bar and remove the routing layers and selection on the starting building.
                 removePathString();
-                map.setFilter(`paths-building-end`, [
-                    "==",
-                    ["get", "BldgName"],
-                    "",
+                map.setFilter(`paths-building-end`, ['all',
+                    [  "==", ["get", "BldgName"], ""],
+                    [  "==", ["get", "ExitName"], ""]
                 ]);
+                finish.geometry.coordinates = []
                 placeholder = "Click to Find a place in PATH";
                 endValue = "";
                 pathLocation = "Click to Find a Path"
@@ -559,6 +654,35 @@
         >{pathLocation}
     </button>
 
+    <!-- Accessibility Function -->
+    {#if menuOpen == true}
+        
+    <button
+        class="app-button"
+        onclick={() => {
+            accessibility = !accessibility;
+            if (accessibility == true) {
+                //if in path searching mode, change search bar name to destination
+                accessiblePathLocation = "Barrier-Free Route Search: ON"
+                findpath(start, finish)
+                
+            } else{
+                // location finding mode
+                // clear out the value in the search bar and remove the routing layers and selection on the starting building.
+                accessiblePathLocation = "Barrier-Free Route Search: OFF"
+                if (menuOpen){
+                    findpath(start, finish)
+                }
+            }
+        }}
+
+        style="background-color: {accessibility ? '#F49200' : '#d9d9d9'}; color: {accessibility
+            ? 'white'
+            : 'black'}"
+        >{accessiblePathLocation}
+    </button>
+    {/if}
+    
     <div class="input-container">
         <Input bind:inputValue={startValue} {placeholder} />
         <!-- MENU -->
@@ -571,10 +695,9 @@
                         class="dropdown-item"
                         onclick={() => {
                             startValue = item;
+                            console.log(item)
                             filteredItemStart = [];
-                            console.log("clicked on the start box")
                             routePlanning("start", startValue, start);
-
                             if (finish.geometry.coordinates.length != 0) {
                                 findpath(start, finish);
                             }
@@ -602,9 +725,7 @@
                             class="dropdown-item"
                             onclick={() => {
                                 endValue = item;
-
                                 filteredItemFinish = [];
-
                                 // if it is in seaching path mode, run the find path and route planning functions, otherwise no need to run it.
                                 routePlanning("end", endValue, finish);
                                 if (menuOpen) {
@@ -653,8 +774,6 @@
 
     }
 
-
-
     .dropdown-content {
         position: relative;
         background-color: #f6f6f6;
@@ -697,7 +816,7 @@
     }
 
     /* --- Tablets (600px and up) --- */
-@media screen and (max-width: 900px) {
+@media screen and (max-width: 1100px) {
   .routing-panel {
     width: calc(90vw - 4vw);
     left: 2vw;
@@ -705,5 +824,7 @@
     min-width: unset;
   }
 }
+
+
 
 </style>
