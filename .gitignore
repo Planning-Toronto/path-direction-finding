@@ -25,4 +25,6 @@ vite.config.ts.timestamp-*
 
 src/data/PATH-buildings.geo.json
 src/data/PATH-paths.geo.json
-src/data/PATH-exits.geo.json
+src/data/PATH-Interest-Points.geo.json
+src/data/flickr_embeds.txt
+src/flickr-scrape.py
