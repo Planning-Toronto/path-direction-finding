@@ -28,3 +28,5 @@ src/data/PATH-paths.geo.json
 src/data/PATH-Interest-Points.geo.json
 src/data/flickr_embeds.txt
 src/flickr-scrape.py
+
+src/AdSense.svelte
