@@ -1071,23 +1071,23 @@
         background: #41729f;
     }
     /* In +page.svelte */
-.ad-banner {
-  position: fixed;
-  bottom: 12px;
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 1000;
-  width: 320px;
-  height: 50px;
-  display: block; /* Use block instead of flex */
-}
+    .ad-banner {
+    position: fixed;
+    bottom: 12px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 1000;
+    width: 320px;
+    height: 50px;
+    display: block; /* Use block instead of flex */
+    }
 
-@media (min-width: 768px) {
-  .ad-banner {
-    width: 728px;
-    height: 90px;
-  }
-}
+    @media (min-width: 768px) {
+    .ad-banner {
+        width: 728px;
+        height: 90px;
+    }
+    }
 
 
 </style>
