@@ -11,6 +11,7 @@
     import interest from "../data/PATH-Interest-Points.geo.json";
     import "maplibre-gl/dist/maplibre-gl.css";
     import Information from "./Information-button.svelte";
+    import AdSense from './AdSense.svelte';
 
     import Input from "./Input.svelte";
 
@@ -758,7 +759,9 @@
 <main>
     <div id="map" class="map" />
 </main>
-
+<div class="ad-banner">
+  <AdSense adSlot="YOUR_AD_SLOT_ID" adFormat="horizontal" fullWidthResponsive={false} />
+</div>
 <section class="routing-panel">
     <button
         class="app-button"
@@ -1067,4 +1070,24 @@
     ::-webkit-scrollbar-thumb:hover {
         background: #41729f;
     }
+    /* In +page.svelte */
+.ad-banner {
+  position: fixed;
+  bottom: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 1000;
+  width: 320px;
+  height: 50px;
+  display: block; /* Use block instead of flex */
+}
+
+@media (min-width: 768px) {
+  .ad-banner {
+    width: 728px;
+    height: 90px;
+  }
+}
+
+
 </style>
